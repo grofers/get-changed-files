@@ -57,33 +57,46 @@ async function run(): Promise<void> {
       head = ''
     }
 
-    // Use GitHub's compare two commits API.
-    // https://developer.github.com/v3/repos/commits/#compare-two-commits
-    const response = await client.repos.compareCommits({
-      base,
-      head,
-      owner: context.repo.owner,
-      repo: context.repo.repo
-    })
+    // Get the changed files based on event type
+    let files: any[]
+    
+    if (eventName === 'pull_request') {
+      // For pull requests, use listFiles with pagination
+      const filesResponse = await client.pulls.listFiles({
+        owner: context.repo.owner,
+        repo: context.repo.repo,
+        pull_number: context.payload.pull_request?.number as number,
+        per_page: 100
+      })
+      files = filesResponse.data
+    } else {
+      // For push events, use compareCommits API
+      // https://developer.github.com/v3/repos/commits/#compare-two-commits
+      const response = await client.repos.compareCommits({
+        base,
+        head,
+        owner: context.repo.owner,
+        repo: context.repo.repo
+      })
 
-    // Ensure that the request was successful.
-    if (response.status !== 200) {
-      core.setFailed(
-        `The GitHub API for comparing the base and head commits for this ${context.eventName} event returned ${response.status}, expected 200. ` +
-          "Please submit an issue on this action's GitHub repo."
-      )
+      // Ensure that the request was successful.
+      if (response.status !== 200) {
+        core.setFailed(
+          `The GitHub API for comparing the base and head commits for this ${context.eventName} event returned ${response.status}, expected 200. ` +
+            "Please submit an issue on this action's GitHub repo."
+        )
+      }
+
+      // Ensure that the head commit is ahead of the base commit.
+      if (response.data.status !== 'ahead') {
+        core.setFailed(
+          `The head commit for this ${context.eventName} event is not ahead of the base commit. ` +
+            "Please submit an issue on this action's GitHub repo."
+        )
+      }
+
+      files = response.data.files
     }
-
-    // Ensure that the head commit is ahead of the base commit.
-    if (response.data.status !== 'ahead') {
-      core.setFailed(
-        `The head commit for this ${context.eventName} event is not ahead of the base commit. ` +
-          "Please submit an issue on this action's GitHub repo."
-      )
-    }
-
-    // Get the changed files from the response payload.
-    const files = response.data.files
     const all = [] as string[],
       added = [] as string[],
       modified = [] as string[],
